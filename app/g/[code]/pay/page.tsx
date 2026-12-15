@@ -28,6 +28,7 @@ function PayInner() {
 
   const user = useSquadStore((s) => s.user);
   const payMyShare = useSquadStore((s) => s.payMyShare);
+  const placeAllGroupOrders = useSquadStore((s) => s.placeAllGroupOrders);
   const removePendingMembers = useSquadStore((s) => s.removePendingMembers);
   const sendPaymentReminders = useSquadStore((s) => s.sendPaymentReminders);
   const cancelGroupOrder = useSquadStore((s) => s.cancelGroupOrder);
@@ -223,7 +224,6 @@ function PayInner() {
                     onClick={async () => {
                       if (payingNow) return;
                       setPayingNow(true);
-                      await new Promise((r) => setTimeout(r, 550));
                       const res = await payMyShare(group.code, selectedUpi);
                       setPayingNow(false);
                       if (!res.ok) {
@@ -240,18 +240,31 @@ function PayInner() {
                   </Button>
                 </section>
               ) : myMember?.paymentStatus === "paid" ? (
-                <div className="flex items-center gap-3 rounded-[18px] border border-[#1E9E5A]/30 bg-[#1E9E5A]/10 p-4">
-                  <CheckCircle2 className="h-6 w-6 shrink-0 text-[#1E9E5A]" />
-                  <div>
-                    <p className="text-[14px] font-extrabold text-[#1E9E5A]">
-                      You&apos;ve paid {formatRs(myMember.paidAmountPaise ?? 0)}!
-                    </p>
-                    <p className="text-[12px] text-[#6B6B6B]">
-                      {pendingCount > 0
-                        ? `Waiting for ${pendingCount} more ${pendingCount === 1 ? "friend" : "friends"} to pay.`
-                        : "Everyone paid — placing orders now!"}
-                    </p>
+                <div className="space-y-3 rounded-[18px] border border-[#1E9E5A]/30 bg-[#1E9E5A]/10 p-4">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle2 className="h-6 w-6 shrink-0 text-[#1E9E5A]" />
+                    <div>
+                      <p className="text-[14px] font-extrabold text-[#1E9E5A]">
+                        You&apos;ve paid {formatRs(myMember.paidAmountPaise ?? 0)}!
+                      </p>
+                      <p className="text-[12px] text-[#6B6B6B]">
+                        {pendingCount > 0
+                          ? `Waiting for ${pendingCount} more ${pendingCount === 1 ? "friend" : "friends"} to pay.`
+                          : "Everyone paid — finalizing your orders!"}
+                      </p>
+                    </div>
                   </div>
+                  {pendingCount === 0 && isOrganizer ? (
+                    <Button
+                      size="big"
+                      onClick={async () => {
+                        await placeAllGroupOrders(group.code);
+                        router.push(`/g/${group.code}/placed`);
+                      }}
+                    >
+                      Complete & place orders
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
 

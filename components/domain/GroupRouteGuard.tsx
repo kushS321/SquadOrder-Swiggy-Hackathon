@@ -92,6 +92,7 @@ export function GroupRouteGuard({
   const user = useSquadStore((s) => s.user);
   const group = useSquadStore((s) => s.groups[code.toUpperCase()]);
   const hydrateGroup = useSquadStore((s) => s.hydrateGroup);
+  const placeAllGroupOrders = useSquadStore((s) => s.placeAllGroupOrders);
   const checkExpiry = useSquadStore((s) => s.checkExpiry);
   const [checkedCode, setCheckedCode] = useState<string | null>(null);
   const upperCode = code.toUpperCase();
@@ -109,12 +110,19 @@ export function GroupRouteGuard({
     }
     const interval = setInterval(() => {
       void hydrateGroup(upperCode);
-    }, 4000);
+    }, 2500);
     return () => {
       active = false;
       clearInterval(interval);
     };
   }, [hydrated, user, upperCode, repoMode, hydrateGroup]);
+
+  useEffect(() => {
+    if (!hydrated || !user || !group) return;
+    if (group.status === "LOCKED" && group.orders.length === 0) {
+      void placeAllGroupOrders(group.code);
+    }
+  }, [hydrated, user, group, placeAllGroupOrders]);
 
   useEffect(() => {
     if (!hydrated) return;

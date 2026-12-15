@@ -129,6 +129,9 @@ export interface GroupOrder {
   rating?: number;
   squadSavedId?: string;
   belowMinWarnings?: string[];
+  removedMemberIds?: string[];
+  memberItemUpdatedAt?: Record<string, number>;
+  splitModeUpdatedAt?: number;
 }
 
 export interface Squad {

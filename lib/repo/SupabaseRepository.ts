@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { mergeGroupOrders } from "@/lib/domain/merge";
 import type { AppNotification, GroupOrder, Squad, User } from "@/lib/domain/types";
 import { LocalRepository } from "./LocalRepository";
 import type { PersistedState, Repository } from "./Repository";
@@ -54,11 +55,24 @@ export class SupabaseRepository implements Repository {
   }
 
   async saveGroup(group: GroupOrder): Promise<void> {
-    await this.localFallback.saveGroup(group);
+    let toSave = group;
+    try {
+      const { data } = await this.client
+        .from("group_orders")
+        .select("payload")
+        .eq("code", group.code)
+        .maybeSingle();
+      if (data?.payload) {
+        toSave = mergeGroupOrders(data.payload as GroupOrder, group);
+      }
+    } catch {
+      // proceed with incoming group
+    }
+    await this.localFallback.saveGroup(toSave);
     await this.client.from("group_orders").upsert({
-      code: group.code,
-      status: group.status,
-      payload: group,
+      code: toSave.code,
+      status: toSave.status,
+      payload: toSave,
       updated_at: new Date().toISOString(),
     });
   }

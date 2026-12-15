@@ -174,6 +174,10 @@ export function updateCartItemQty(
       ...group,
       items: nextItems,
       members: nextMembers,
+      memberItemUpdatedAt: {
+        ...(group.memberItemUpdatedAt ?? {}),
+        [actorId]: now,
+      },
     },
     notifications: [],
   };
@@ -300,6 +304,7 @@ export function changeSplitMode(
     group: {
       ...group,
       splitMode: mode,
+      splitModeUpdatedAt: Date.now(),
     },
     notifications: [],
   };
@@ -566,6 +571,10 @@ export function removePendingMembersAndContinue(
       status: nextStatus,
       members: adjustedMembers,
       items: remainingItems,
+      removedMemberIds: [
+        ...(group.removedMemberIds ?? []),
+        ...Array.from(pendingIds),
+      ],
       belowMinWarnings: flaggedRestaurants.length > 0 ? flaggedRestaurants : undefined,
     },
     notifications,

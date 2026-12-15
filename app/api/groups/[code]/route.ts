@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
+import { mergeGroupOrders } from "@/lib/domain/merge";
 import type { GroupOrder } from "@/lib/domain/types";
 import { createDemoGroupHostelA } from "@/lib/seed/data";
 
@@ -73,18 +74,9 @@ export async function PUT(
 
   const map = readGroupsMap();
   const existing = map[upper];
+  const merged = existing ? mergeGroupOrders(existing, incoming) : incoming;
 
-  // If incoming is a fresh bootstrap from ?g= while existing already has items/members, keep richer state
-  if (
-    existing &&
-    existing.status !== "OPEN" &&
-    incoming.status === "OPEN" &&
-    incoming.items.length === 0
-  ) {
-    return NextResponse.json({ group: existing });
-  }
-
-  map[upper] = incoming;
+  map[upper] = merged;
   persistGroupsMap(map);
-  return NextResponse.json({ group: incoming });
+  return NextResponse.json({ group: merged });
 }

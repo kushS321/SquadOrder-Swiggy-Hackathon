@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { decodeInvitePayload } from "@/lib/domain/inviteLink";
+import { mergeGroupOrders } from "@/lib/domain/merge";
 import { computeSplit } from "@/lib/domain/split";
 import {
   advanceDeliveryStep,
@@ -143,36 +144,66 @@ function generateCode(): string {
   return out;
 }
 
-async function syncGroupWithServer(group: GroupOrder): Promise<void> {
-  if (typeof window === "undefined") return;
+const inFlightGroupSaves = new Set<string>();
+
+async function syncGroupWithServer(group: GroupOrder): Promise<GroupOrder | null> {
+  if (typeof window === "undefined") return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
-    await fetch(`/api/groups/${encodeURIComponent(group.code)}`, {
+    const res = await fetch(`/api/groups/${encodeURIComponent(group.code)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ group }),
+      signal: controller.signal,
     });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { group?: GroupOrder };
+    return data.group ?? null;
   } catch {
-    // ignore transient network errors
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 async function fetchGroupFromServer(code: string): Promise<GroupOrder | null> {
   if (typeof window === "undefined") return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const res = await fetch(`/api/groups/${encodeURIComponent(code)}`, {
       cache: "no-store",
+      signal: controller.signal,
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { group?: GroupOrder | null };
     return data.group ?? null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-async function saveEverywhere(group: GroupOrder): Promise<void> {
-  await getRepository().saveGroup(group);
-  void syncGroupWithServer(group);
+async function saveEverywhere(group: GroupOrder): Promise<GroupOrder> {
+  const repo = getRepository();
+  inFlightGroupSaves.add(group.code);
+  try {
+    await repo.saveGroup(group);
+    if (repo.mode !== "local") return group;
+
+    const serverMerged = await syncGroupWithServer(group);
+    if (!serverMerged) return group;
+
+    const finalMerged = mergeGroupOrders(group, serverMerged);
+    if (JSON.stringify(finalMerged) !== JSON.stringify(group)) {
+      await repo.saveGroup(finalMerged);
+    }
+    return finalMerged;
+  } finally {
+    inFlightGroupSaves.delete(group.code);
+  }
 }
 
 export const useSquadStore = create<SquadStoreState>((set, get) => ({
@@ -333,34 +364,42 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
     const fresh = await repo.loadState();
     let localGroup = fresh.groups[code] ?? get().groups[code] ?? null;
 
+    if (inFlightGroupSaves.has(code)) {
+      return localGroup;
+    }
+
     const serverGroup =
       repo.mode === "local" ? await fetchGroupFromServer(code) : null;
 
-    if (serverGroup) {
-      const serverRicher =
-        !localGroup ||
-        serverGroup.status !== localGroup.status ||
-        serverGroup.members.length > localGroup.members.length ||
-        serverGroup.items.length > localGroup.items.length ||
-        serverGroup.orders.length > localGroup.orders.length;
+    if (inFlightGroupSaves.has(code)) {
+      return get().groups[code] ?? localGroup;
+    }
 
-      if (serverRicher) {
-        await repo.saveGroup(serverGroup);
-        localGroup = serverGroup;
-        set((s) => ({ groups: { ...s.groups, [code]: serverGroup } }));
+    if (serverGroup) {
+      const merged = localGroup
+        ? mergeGroupOrders(localGroup, serverGroup)
+        : serverGroup;
+
+      if (!localGroup || JSON.stringify(merged) !== JSON.stringify(localGroup)) {
+        await repo.saveGroup(merged);
+        localGroup = merged;
+        set((s) => ({ groups: { ...s.groups, [code]: merged } }));
+      }
+      if (JSON.stringify(merged) !== JSON.stringify(serverGroup)) {
+        void syncGroupWithServer(merged);
       }
     } else if (!localGroup && inviteToken) {
       const decoded = decodeInvitePayload(inviteToken);
       if (decoded && decoded.code === code) {
-        await saveEverywhere(decoded);
-        localGroup = decoded;
-        set((s) => ({ groups: { ...s.groups, [code]: decoded } }));
+        const saved = await saveEverywhere(decoded);
+        localGroup = saved;
+        set((s) => ({ groups: { ...s.groups, [code]: saved } }));
       }
     } else if (!localGroup && code === "HOSTEL") {
       const demo = createDemoGroupHostelA();
-      await saveEverywhere(demo);
-      localGroup = demo;
-      set((s) => ({ groups: { ...s.groups, [code]: demo } }));
+      const saved = await saveEverywhere(demo);
+      localGroup = saved;
+      set((s) => ({ groups: { ...s.groups, [code]: saved } }));
     } else if (localGroup && !serverGroup && repo.mode === "local") {
       void syncGroupWithServer(localGroup);
     }
@@ -382,13 +421,16 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
     if (res.error) {
       return { ok: false, error: res.error };
     }
-    await saveEverywhere(res.group);
+    set((s) => ({
+      groups: { ...s.groups, [code]: res.group },
+      notifications: [...res.notifications, ...s.notifications],
+    }));
+    const synced = await saveEverywhere(res.group);
     if (res.notifications.length > 0) {
       await repo.appendNotifications(res.notifications);
     }
     set((s) => ({
-      groups: { ...s.groups, [code]: res.group },
-      notifications: [...res.notifications, ...s.notifications],
+      groups: { ...s.groups, [code]: synced },
     }));
     return { ok: true };
   },
@@ -403,8 +445,9 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
     if (res.error) {
       return { ok: false, error: res.error };
     }
-    await saveEverywhere(res.group);
     set((s) => ({ groups: { ...s.groups, [code]: res.group } }));
+    const synced = await saveEverywhere(res.group);
+    set((s) => ({ groups: { ...s.groups, [code]: synced } }));
     return { ok: true };
   },
 
@@ -419,11 +462,14 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
       return { ok: false, error: res.error };
     }
     const repo = getRepository();
-    await saveEverywhere(res.group);
-    await repo.appendNotifications(res.notifications);
     set((s) => ({
       groups: { ...s.groups, [code]: res.group },
       notifications: [...res.notifications, ...s.notifications],
+    }));
+    const synced = await saveEverywhere(res.group);
+    await repo.appendNotifications(res.notifications);
+    set((s) => ({
+      groups: { ...s.groups, [code]: synced },
     }));
     return { ok: true };
   },
@@ -434,8 +480,9 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
     if (!user || !group) return { ok: false, error: "Group not found." };
     const res = changeSplitMode(group, user.id, mode);
     if (res.error) return { ok: false, error: res.error };
-    await saveEverywhere(res.group);
     set((s) => ({ groups: { ...s.groups, [code]: res.group } }));
+    const synced = await saveEverywhere(res.group);
+    set((s) => ({ groups: { ...s.groups, [code]: synced } }));
     return { ok: true };
   },
 
@@ -445,11 +492,14 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
     const res = startPaying(group, RESTAURANTS_BY_ID);
     if (res.error) return { ok: false, error: res.error };
     const repo = getRepository();
-    await saveEverywhere(res.group);
-    await repo.appendNotifications(res.notifications);
     set((s) => ({
       groups: { ...s.groups, [code]: res.group },
       notifications: [...res.notifications, ...s.notifications],
+    }));
+    const synced = await saveEverywhere(res.group);
+    await repo.appendNotifications(res.notifications);
+    set((s) => ({
+      groups: { ...s.groups, [code]: synced },
     }));
     return { ok: true };
   },
@@ -463,16 +513,21 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
     if (res.error) return { ok: false, error: res.error };
 
     const repo = getRepository();
-    await saveEverywhere(res.group);
-    if (res.notifications.length > 0) {
-      await repo.appendNotifications(res.notifications);
-    }
+    // Optimistically update UI immediately so user sees instant feedback
     set((s) => ({
       groups: { ...s.groups, [code]: res.group },
       notifications: [...res.notifications, ...s.notifications],
     }));
 
-    const locked = res.group.status === "LOCKED";
+    const syncedGroup = await saveEverywhere(res.group);
+    if (res.notifications.length > 0) {
+      await repo.appendNotifications(res.notifications);
+    }
+    set((s) => ({
+      groups: { ...s.groups, [code]: syncedGroup },
+    }));
+
+    const locked = syncedGroup.status === "LOCKED";
     if (locked) {
       await get().placeAllGroupOrders(code);
     }
@@ -756,11 +811,14 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
     const res = cancelGroup(group, user.id);
     if (res.error) return { ok: false, error: res.error };
     const repo = getRepository();
-    await saveEverywhere(res.group);
-    await repo.appendNotifications(res.notifications);
     set((s) => ({
       groups: { ...s.groups, [code]: res.group },
       notifications: [...res.notifications, ...s.notifications],
+    }));
+    const synced = await saveEverywhere(res.group);
+    await repo.appendNotifications(res.notifications);
+    set((s) => ({
+      groups: { ...s.groups, [code]: synced },
     }));
     return { ok: true };
   },
