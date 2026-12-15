@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { computeSplit } from "@/lib/domain/split";
 import type { GroupOrder, GroupStatus } from "@/lib/domain/types";
 import { RESTAURANTS_BY_ID } from "@/lib/seed/data";
@@ -88,14 +88,38 @@ export function GroupRouteGuard({
 }: GroupRouteGuardProps) {
   const router = useRouter();
   const hydrated = useSquadStore((s) => s.hydrated);
+  const repoMode = useSquadStore((s) => s.repoMode);
   const user = useSquadStore((s) => s.user);
   const group = useSquadStore((s) => s.groups[code.toUpperCase()]);
+  const hydrateGroup = useSquadStore((s) => s.hydrateGroup);
   const checkExpiry = useSquadStore((s) => s.checkExpiry);
+  const [checkedCode, setCheckedCode] = useState<string | null>(null);
+  const upperCode = code.toUpperCase();
+
+  useEffect(() => {
+    if (!hydrated || !user || !upperCode) return;
+    let active = true;
+    void hydrateGroup(upperCode).finally(() => {
+      if (active) setCheckedCode(upperCode);
+    });
+    if (repoMode !== "local") {
+      return () => {
+        active = false;
+      };
+    }
+    const interval = setInterval(() => {
+      void hydrateGroup(upperCode);
+    }, 4000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [hydrated, user, upperCode, repoMode, hydrateGroup]);
 
   useEffect(() => {
     if (!hydrated) return;
     if (!user) {
-      router.replace(`/login?next=/join/${code.toUpperCase()}`);
+      router.replace(`/login?next=/join/${upperCode}`);
       return;
     }
     if (!group) return;
@@ -107,9 +131,9 @@ export function GroupRouteGuard({
       const target = getCanonicalGroupPath(group, user.id);
       router.replace(target);
     }
-  }, [hydrated, user, group, page, code, router, checkExpiry]);
+  }, [hydrated, user, group, page, upperCode, router, checkExpiry]);
 
-  if (!hydrated || !user) {
+  if (!hydrated || !user || (!group && checkedCode !== upperCode)) {
     return (
       <PhoneShell headerTitle="Loading group...">
         <div className="space-y-4 px-[22px] py-6">

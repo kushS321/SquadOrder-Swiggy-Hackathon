@@ -733,7 +733,6 @@ export const useSquadStore = create<SquadStoreState>((set, get) => ({
       orders: [],
     };
 
-    const repo = getRepository();
     await saveEverywhere(group);
     set((s) => ({ groups: { ...s.groups, [code]: group } }));
     return code;

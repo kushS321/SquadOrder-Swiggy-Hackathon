@@ -15,11 +15,22 @@ import { TextField } from "@/components/ui/TextField";
 import { getCanonicalGroupPath } from "@/components/domain/GroupRouteGuard";
 import { PhoneShell } from "@/components/domain/PhoneShell";
 
-function extractCode(input: string): string {
+function extractInviteTarget(input: string): { code: string; g?: string } {
   const trimmed = input.trim();
   const joinMatch = trimmed.match(/\/(?:join|g)\/([A-Za-z0-9]+)/i);
-  if (joinMatch) return joinMatch[1].toUpperCase();
-  return trimmed.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (joinMatch) {
+    let g: string | undefined;
+    try {
+      const parsed = new URL(
+        trimmed.startsWith("http") ? trimmed : `https://example.com${trimmed.startsWith("/") ? "" : "/"}${trimmed}`,
+      );
+      g = parsed.searchParams.get("g") ?? undefined;
+    } catch {
+      // ignore invalid URL syntax
+    }
+    return { code: joinMatch[1].toUpperCase(), g };
+  }
+  return { code: trimmed.replace(/[^A-Za-z0-9]/g, "").toUpperCase() };
 }
 
 export default function HomePage() {
@@ -58,14 +69,14 @@ export default function HomePage() {
   );
 
   const handleJoinSubmit = () => {
-    const code = extractCode(linkInput);
+    const { code, g } = extractInviteTarget(linkInput);
     if (!code || code.length < 3) {
       setLinkError("Paste a valid invite link or group code (e.g. HOSTEL).");
       return;
     }
     setLinkError("");
     setJoinSheetOpen(false);
-    router.push(`/join/${code}`);
+    router.push(g ? `/join/${code}?g=${encodeURIComponent(g)}` : `/join/${code}`);
   };
 
   return (

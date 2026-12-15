@@ -4,6 +4,7 @@ import { Calendar, Check, Copy, Moon, Share2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { buildShareUrl } from "@/lib/domain/inviteLink";
 import { CreateGroupSchema } from "@/lib/domain/types";
 import { useSquadStore } from "@/lib/store/useSquadStore";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -17,6 +18,7 @@ export default function CreateGroupPage() {
   const router = useRouter();
   const hydrated = useSquadStore((s) => s.hydrated);
   const user = useSquadStore((s) => s.user);
+  const groups = useSquadStore((s) => s.groups);
   const customDropPoints = useSquadStore((s) => s.customDropPoints);
   const createGroup = useSquadStore((s) => s.createGroup);
   const addDropPoint = useSquadStore((s) => s.addDropPoint);
@@ -74,12 +76,15 @@ export default function CreateGroupPage() {
     }
   };
 
+  const createdGroup = createdCode ? groups[createdCode] : undefined;
   const shareUrl =
-    typeof window !== "undefined" && createdCode
-      ? `${window.location.origin}/join/${createdCode}`
-      : createdCode
-        ? `/join/${createdCode}`
-        : "";
+    createdGroup && typeof window !== "undefined"
+      ? buildShareUrl(createdGroup, window.location.origin)
+      : createdGroup
+        ? buildShareUrl(createdGroup)
+        : createdCode
+          ? `/join/${createdCode}`
+          : "";
 
   const whatsappUrl = createdCode
     ? `https://wa.me/?text=${encodeURIComponent(

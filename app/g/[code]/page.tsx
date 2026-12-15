@@ -15,6 +15,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useState } from "react";
+import { buildShareUrl } from "@/lib/domain/inviteLink";
 import { formatRs } from "@/lib/domain/money";
 import { useSquadStore } from "@/lib/store/useSquadStore";
 import { Avatar } from "@/components/ui/Avatar";
@@ -50,8 +51,8 @@ function LobbyInner() {
         );
         const shareUrl =
           typeof window !== "undefined"
-            ? `${window.location.origin}/join/${group.code}`
-            : `/join/${group.code}`;
+            ? buildShareUrl(group, window.location.origin)
+            : buildShareUrl(group);
 
         if (group.status === "EXPIRED" || group.status === "CANCELLED") {
           return (

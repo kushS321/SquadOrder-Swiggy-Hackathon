@@ -1,7 +1,7 @@
 "use client";
 
 import { MapPin, Users } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { SEED_USERS } from "@/lib/seed/data";
 import { useSquadStore } from "@/lib/store/useSquadStore";
@@ -16,18 +16,34 @@ import { PhoneShell } from "@/components/domain/PhoneShell";
 function JoinGroupInner() {
   const params = useParams<{ code: string }>();
   const code = (params.code ?? "").toUpperCase();
+  const searchParams = useSearchParams();
+  const inviteToken = searchParams.get("g");
   const router = useRouter();
 
   const hydrated = useSquadStore((s) => s.hydrated);
   const user = useSquadStore((s) => s.user);
   const group = useSquadStore((s) => s.groups[code]);
   const loginUser = useSquadStore((s) => s.loginUser);
+  const hydrateGroup = useSquadStore((s) => s.hydrateGroup);
   const joinGroupByCode = useSquadStore((s) => s.joinGroupByCode);
   const checkExpiry = useSquadStore((s) => s.checkExpiry);
   const pushToast = useSquadStore((s) => s.pushToast);
 
   const [friendName, setFriendName] = useState("Aman");
   const [joining, setJoining] = useState(false);
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
+  const currentKey = `${code}:${inviteToken ?? ""}`;
+
+  useEffect(() => {
+    if (!hydrated || !code) return;
+    let active = true;
+    void hydrateGroup(code, inviteToken).finally(() => {
+      if (active) setCheckedKey(currentKey);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hydrated, code, inviteToken, currentKey, hydrateGroup]);
 
   useEffect(() => {
     if (hydrated && group) {
@@ -35,7 +51,7 @@ function JoinGroupInner() {
     }
   }, [hydrated, group, checkExpiry]);
 
-  if (!hydrated) {
+  if (!hydrated || (!group && checkedKey !== currentKey)) {
     return (
       <PhoneShell headerTitle="Group invite">
         <div className="px-[22px] py-6 space-y-4">
@@ -86,7 +102,7 @@ function JoinGroupInner() {
       );
     }
 
-    const res = await joinGroupByCode(code);
+    const res = await joinGroupByCode(code, inviteToken);
     setJoining(false);
     if (!res.ok) {
       pushToast(res.error ?? "Could not join group", "error");
