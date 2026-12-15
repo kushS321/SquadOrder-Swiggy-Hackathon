@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+:root {
+  --color-primary: #FC8019;
+  --color-primary-hover: #E26A06;
+  --color-ink: #1F1F1F;
+  --color-muted: #6B6B6B;
+  --color-paper: #FFFFFF;
+  --color-tint: #FFF1E4;
+  --color-line: #EADFD3;
+  --color-success: #1E9E5A;
+  --color-error: #D6361F;
+
+  --avatar-orange: #FC8019;
+  --avatar-blue: #2F6FDE;
+  --avatar-green: #1E9E5A;
+  --avatar-purple: #8A4FD6;
+}
+
+@theme inline {
+  --font-sans: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --color-orange: var(--color-primary);
+  --color-orange-dark: var(--color-primary-hover);
+  --color-ink: var(--color-ink);
+  --color-muted: var(--color-muted);
+  --color-paper: var(--color-paper);
+  --color-tint: var(--color-tint);
+  --color-line: var(--color-line);
+  --color-success: var(--color-success);
+  --color-error: var(--color-error);
+}
+
+html,
+body {
+  background-color: var(--color-tint);
+  color: var(--color-ink);
+  font-family: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Keyboard focus ring for accessibility */
+*:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Smooth scrolling & scrollbar hiding for horizontal chips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print stylesheet for Event Mode Invoice */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-container {
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
